@@ -44,16 +44,16 @@ overview 时间记录恰 01–06 六行，逐行核验：
   - 建议 message：`docs(architecture): add Mermaid architecture diagrams from source scan`（body：`WallyTask: 7e99b136-112e-48cc-b55d-0c46169cace9`；代码扫描产出 5 张架构视图并修正 singleton 数量；含 SOP 六阶段产物）。
   - 显式暂存：`git add docs/architecture.md .wally/plans/2026-11-23_architecture-scan/`（含 `00-overview.md` ~ `06-review-commit.md`、`cases/README.md`、`execution.json`、`profile.md`、`sop-meta.json`）。
   - 不暂存：`.wally/local/`、`.wally/sop-assessments/`（本地忽略，当前均未创建）；`.git/info/exclude` 中已配置两条忽略规则与 `.wally-git.lock`。
-- **Token 报告**：未启用 collector，本机无可执行的 token 报告入口。按 gates 如实记录「未启用」，不安装额外客户端、不生成零报告，`00-overview.md` 的 TOKEN_USAGE 区块保留“未生成”说明。
-- **Overview 更新与适用门禁结论**：六阶段 Progress 01–05 已勾选（04/05 为 SKIPPED），06 在 Commit 授权执行后勾选；Meta、当前步骤、时间记录与关键决策均已同步；Review PASS，无阻断缺陷。
-- **Commit/Push 授权及停止边界**：**尚未获得用户明确授权**。已在此停止于「准备完成」，不执行 `git add` / `git commit` / `git push` / 创建 MR。用户授权后按上述 message 与暂存清单执行，并在成功后回填 06 结束时间、勾选 Progress 06、补记提交结果与 MR 链接。
+- **Token 报告**：Agent 未执行 token collector 入口、未安装额外客户端、未手填报告。平台在 06 阶段自动生成 `token.json`（1433 行，仅含 request_id / session_id / branch / client / model / usage 等元数据，无密钥与 Prompt 正文），已作为 SOP 产物随本次提交一并纳入；`00-overview.md` 的 TOKEN_USAGE 区块保留“未生成报告”说明，不表示零消耗。
+- **Overview 更新与适用门禁结论**：六阶段 Progress 01–05 已勾选（04/05 为 SKIPPED），06 在 Push / MR 完成后勾选；Meta、当前步骤、时间记录与关键决策均已同步；Review PASS，无阻断缺陷。
+- **Commit/Push 授权及停止边界**：用户于 2026-11-23 18:11 明确回复「提交」，据此已执行 Commit；**Push 与创建 MR 未获授权，未执行**。仓库原先未配置 git 身份，为完成授权提交，在仓库级设置透明机器人身份 `Wally Agent <wally-agent@local>`（本地 `.git/config`，可逆，未改全局配置）；如需改用其它署名，可在 Push 前授权 amend。
 
 ## 执行结果
 
-- Commit：**未执行**（等待用户明确授权）。
-- Push：**未执行**。
+- Commit：**已执行**，2026-11-23 18:11:53 +0800；提交 `9794f5092ea74b128132d91dfef80bb94daf7b52`（短 `9794f50`），message `docs(architecture): add Mermaid architecture diagrams from source scan`。共 13 个文件（业务文档 `docs/architecture.md` + 本任务目录 12 个 SOP 产物，含 `token.json`），+2117 / -2；提交后 `git status --short` 为空。
+- Push：**未执行**（等待用户明确授权）。
 - 创建 MR/PR：**未执行**（无链接；创建后按内置规则在回复、`00-overview.md`、`06-review-commit.md` 三处同步完整链接）。
-- 当前状态：Review 通过、提交准备完成，任务尚未交付。
+- 当前状态：Review 通过、Commit 已完成；Push / MR 及本文件提交后的结果回填待授权，任务尚未完全交付。
 
 ## 知识库证据
 

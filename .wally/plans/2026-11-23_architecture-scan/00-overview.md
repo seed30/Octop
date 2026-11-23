@@ -45,7 +45,7 @@
 | 03 | Implement + UT + Docs | 2026-11-23 18:07:21 | 2026-11-23 18:08:25 | 64s | 1 | docs/architecture.md 新增 5 张 Mermaid 图 + 锚点表；Red(exit 1) → Green(exit 0)；UT/Coverage N/A |
 | 04 | Deploy | 2026-11-23 17:54:55+08:00 | 2026-11-23 17:54:55+08:00 | 0s | 0 | SKIPPED: not configured; decision time, not execution |
 | 05 | IT | 2026-11-23 17:54:55+08:00 | 2026-11-23 17:54:55+08:00 | 0s | 0 | SKIPPED: not configured; decision time, not execution |
-| 06 | Review + Commit | 2026-11-23 18:09:41 | | | 1 | Review 审计通过；Commit/Push/MR 未执行，待用户明确授权，结束时间执行后补齐 |
+| 06 | Review + Commit | 2026-11-23 18:09:41 | | | 1 | Review 审计通过；Commit 已执行（9794f50，18:11:53）；Push/MR 待授权，结束时间执行后补齐 |
 
 ## AI 交互 Token 报告（Commit 阶段生成）
 
@@ -77,7 +77,8 @@
 
 ## 提交结果
 
-- 提交准备：准备完成（Review PASS；等待用户明确授权）
-- Commit：未执行（待授权）
+- 提交准备：完成（Review PASS）
+- Commit：已执行，2026-11-23 18:11:53，`9794f5092ea74b128132d91dfef80bb94daf7b52`（`9794f50`），13 文件 +2117/-2；作者身份为本地机器人 `Wally Agent <wally-agent@local>`（仓库级配置，可逆）
 - Push：未执行（待授权）
 - MR/PR：未创建（待授权；创建后在此给出完整可点击链接）
+- 结果回填：Commit 后的记录更新尚未提交，待 Push/MR 授权时一并作为后续提交处理
