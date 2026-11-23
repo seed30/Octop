@@ -59,11 +59,13 @@ OctopServer.start()
  │    ├─ ChannelManager (one per agent that has a channel row)
  │    └─ WebSocketHub  (dashboard + CLI channel)
  ├─ CronManager (process-wide APScheduler)
+ ├─ ProactiveCareService / ProactiveCareScheduler (proactive push)
  └─ UserManager (auth + per-user lookups)
 ```
 
-The `AppRuntime` dataclass holds the four live singletons that
-`api/routers/*` reach via `server.app_runtime.<thing>`.
+The `AppRuntime` dataclass holds the five live singletons that
+`api/routers/*` reach via `server.app_runtime.<thing>`: `agent_registry`,
+`gateway`, `cron_manager`, `user_manager`, and `proactive_scheduler`.
 
 ### Per-user isolation
 
@@ -142,6 +144,195 @@ entry points. Octop's `GlobalProcessor` implements the
 `TeamProcessor` protocol so replies land back in the parent thread
 checkpoint and are pushed to the dashboard / IM channel by
 `on_reply`.
+
+## 7. Visual architecture (Mermaid) / 架构图
+
+The diagrams below are generated from a **static source scan** of this repository.
+They visualise the text in sections 1–6; every node group maps to a real source
+path in the anchor table at the end of this section. They are not runtime traces:
+dynamic scheduling and LLM-provider behaviour are out of scope.
+
+### 7.1 System layers and dependency direction / 分层架构
+
+```mermaid
+flowchart TB
+  subgraph SURF["Surfaces"]
+    DASH["Web Dashboard - React 18 SPA"]
+    CLI["CLI - octop run / chats / acp"]
+    IM["IM Channels - Feishu, DingTalk, QQ, Discord, WeCom"]
+    EXT["Programmatic HTTP / SSE / WS"]
+  end
+  subgraph APIL["API layer - src/octop/api"]
+    FA["FastAPI build_app()"]
+    AUTH["JWT middleware + deps"]
+    RTR["Routers: chat WS, agents, cron, admin, ..."]
+  end
+  subgraph DOM["Domain layer - src/octop/infra"]
+    AM["AgentManager - global registry"]
+    GW["Gateway: GlobalProcessor, ChannelManager, WebSocketHub"]
+    CRON["CronManager - APScheduler"]
+    UM["UserManager"]
+    PRO["ProactiveCareScheduler"]
+  end
+  subgraph LIB["Harness runtimes - external libraries"]
+    HA["harness-agent - LangGraph runtime"]
+    HG["harness-gateway - IM channel bridge"]
+    HM["harness-memory - hierarchical recall"]
+    HB["harness-browser - CDP automation"]
+  end
+  subgraph STO["Storage - ~/.octop"]
+    DB[("octop.db - SQLite WAL, 19 tables")]
+    FS[("Agent workspaces - files / S3 / COS")]
+  end
+  DASH -->|HTTP + WebSocket| FA
+  CLI -->|in-process app| FA
+  IM --> HG
+  EXT --> FA
+  FA --> AUTH
+  AUTH --> RTR
+  RTR --> AM
+  RTR --> GW
+  RTR --> CRON
+  RTR --> UM
+  RTR --> PRO
+  AM --> HA
+  GW --> HG
+  HA --> HM
+  HA --> HB
+  AM --> DB
+  GW --> DB
+  CRON --> DB
+  UM --> DB
+  PRO --> DB
+  HA --> FS
+  GW -->|WS frames| DASH
+```
+
+### 7.2 Single-process startup / 进程启动装配
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as Operator
+  participant C as cli/main.py + run.py
+  participant L as launch.py run_foreground
+  participant S as infra/server.py OctopServer.start
+  participant D as SQLite + migrations
+  participant R as Domain singletons
+  participant A as api/app.py build_app
+  participant V as uvicorn
+  U->>C: octop run --host --port
+  C->>L: run_foreground_blocking(...)
+  L->>S: OctopServer() then await start()
+  S->>D: load_config, open_database, run_migrations
+  S->>S: SharedServices, JWT secret, catalogs, plugins
+  S->>R: boot AgentManager, Gateway, CronManager, ProactiveCare, UserManager
+  R-->>S: AppRuntime with 5 singletons
+  S-->>L: started
+  L->>A: build_app(srv)
+  A-->>L: FastAPI app - routers, JWT, SPA fallback
+  L->>V: serve host, port, TLS listen plan
+  V-->>U: http://127.0.0.1:8088
+```
+
+### 7.3 Conversation message flow / 四类会话入口消息流
+
+All four surfaces converge on `GlobalProcessor` (the concrete message processor;
+there is no class named `HarnessProcessor`). Session keys are built by
+`infra/gateway/threads.py:22 make_key()`.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant SRC as Web WS / CLI / IM / Cron
+  participant CH as api + gateway channels
+  participant P as GlobalProcessor
+  participant AM as AgentManager.stream
+  participant H as harness-agent LangGraph
+  participant OUT as WebSocketHub / CliHub / IM channel
+  SRC->>CH: inbound message or cron trigger
+  Note over CH: session_key = agent:channel:subject:dm-or-group
+  CH->>P: InboundMessage
+  P->>P: slash dispatch, thread lookup, audit
+  P->>AM: stream request with session_key
+  AM->>H: run turn - LLM, tools, memory
+  H-->>AM: chunk stream
+  AM-->>P: turn chunks
+  P-->>CH: projected MessageEvent or chunk dicts
+  CH-->>OUT: push reply
+  OUT-->>SRC: WS frames, CLI output, IM reply, or proactive push
+```
+
+### 7.4 Storage and per-user isolation / 存储与多用户隔离
+
+One SQLite file at `~/.octop/octop.db` (WAL). Ownership is row-level:
+`agents.user_id` plus `assert_agent_owner` / `assert_agent_access` in
+`api/common/agent.py:10-43` (admin bypass), and `WHERE user_id = ?` in repos.
+
+```mermaid
+erDiagram
+  USERS ||--o{ AGENTS : owns
+  USERS ||--o{ SESSIONS : has
+  AGENTS ||--o{ SESSIONS : scopes
+  AGENTS ||--o{ CHANNELS : binds
+  AGENTS ||--o{ CRON_JOBS : schedules
+  SESSIONS ||--o{ THREADS : contains
+  USERS {
+    string id PK
+    string role
+  }
+  AGENTS {
+    string id PK
+    string user_id FK
+  }
+```
+
+### 7.5 Frontend-to-backend delivery / 前端到后端交付链
+
+The Vite build writes into `src/octop/dashboard`, which is bundled into the
+Python wheel and served same-origin by the FastAPI `spa_fallback` catch-all.
+
+```mermaid
+flowchart LR
+  subgraph FE["dashboard/src - React 18 + TS + Vite"]
+    M["main.tsx -> i18n -> App.tsx"]
+    RT["routes/index.tsx - lazy pages"]
+    PG["pages: Chat, Experts, Control, Agent, Settings, Admin"]
+    AC["api/request.ts - Bearer JWT, X-Octop-Agent-Id"]
+    WS["api/modules/wsChat.ts - WebSocket token"]
+  end
+  subgraph BLD["Vite build"]
+    V["tsc -b and vite build"]
+    OD["outDir = src/octop/dashboard"]
+    SW["vite-plugin-pwa - autoUpdate"]
+  end
+  subgraph BE["Python wheel - one process"]
+    SPA["bundled SPA at src/octop/dashboard"]
+    FB["api/app.py spa_fallback"]
+    API["/api/* JSON and WS chat endpoint"]
+  end
+  M --> RT
+  RT --> PG
+  PG --> AC
+  PG --> WS
+  M --> V
+  V --> OD
+  OD --> SW
+  SW --> SPA
+  SPA --> FB
+  AC -->|HTTP /api| API
+  WS -->|WebSocket| API
+```
+
+### 7.6 Source anchors / 源码锚点
+
+| Figure | Verified source anchors |
+|--------|-------------------------|
+| 7.1 Layers | `src/octop/api/app.py:52`, `src/octop/infra/server.py:32`, `src/octop/cli/registry.py:6`, `dashboard/src/main.tsx` |
+| 7.2 Startup | `src/octop/launch.py:18`, `src/octop/infra/server.py:61-150`, `src/octop/api/app.py:52` |
+| 7.3 Message flow | `src/octop/api/routers/chat/ws.py:33`, `src/octop/infra/gateway/process/processor.py:79,229,390`, `src/octop/infra/agents/manager.py:414`, `src/octop/infra/gateway/threads.py:22`, `src/octop/infra/cron/job.py:68`, `src/octop/infra/gateway/gateway.py:319` |
+| 7.4 Storage | `src/octop/infra/db/migrations/001_initial.sql`, `src/octop/infra/db/services.py:29`, `src/octop/api/common/agent.py:10` |
+| 7.5 Frontend | `dashboard/src/main.tsx`, `dashboard/src/App.tsx`, `dashboard/src/routes/index.tsx`, `dashboard/src/api/request.ts`, `dashboard/vite.config.ts:50`, `src/octop/api/app.py:198-226` |
 
 ## See also
 
