@@ -85,3 +85,10 @@ logs/
 
 # Local monorepo dev helpers (not for upstream)
 scripts/dev-local-link.sh
+# wally-init: share project knowledge and SOP rules
+!/.wally/
+/.wally/local/
+/.wally/plans/**/token.json.tmp.*
+/.wally/**/*.bk.*
+/.gitignore.bk.*
+*.bk.[0-9]*
